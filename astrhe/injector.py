@@ -34,7 +34,10 @@ except Exception:  # pragma: no cover
 
 
 #: 会话名单外收起的 AstrHe 白天工具（QQ 小工具照常可用）
-UNLISTED_HIDDEN_TOOLS = ("astrhe_schedule", "astrhe_todo_update", "astrhe_read_plan")
+UNLISTED_HIDDEN_TOOLS = (
+    "astrhe_schedule", "astrhe_todo_update", "astrhe_read_plan",
+    "astrhe_todo_add", "astrhe_todo_edit", "astrhe_read_todos", "astrhe_plan_edit",
+)
 
 
 class Injector:
@@ -100,7 +103,7 @@ class Injector:
         except Exception as exc:  # noqa: BLE001
             self.logger.debug(f"[AstrHe] 补入回执失败: {exc}")
         try:
-            await self._inject(event, req)
+            await self.inject_day_context(event, req)
         except Exception as exc:  # noqa: BLE001
             self.logger.debug(f"[AstrHe] 注入失败: {exc}")
 
@@ -180,7 +183,10 @@ class Injector:
             ):
                 continue
             mark = "（未来）" if t["due_kind"] == "future" else ""
-            todo_lines.append(f"#{t['id']}{mark} {t['content']}")
+            content = filter_secret_text(
+                t["content"], viewer_id=viewer_id, session_umo=umo, present_ids=present
+            )
+            todo_lines.append(f"#{t['id']}{mark} {content}")
         todos_text = "\n".join(todo_lines)
 
         # 5. 自我反思：用夜间人格口吻写的，别的人格的会话不注入
@@ -210,7 +216,8 @@ class Injector:
 
         return stale + "\n".join(body_parts)
 
-    async def _inject(self, event: Any, req: Any) -> None:
+    async def inject_day_context(self, event: Any, req: Any) -> None:
+        """将共用规划和待办放进当轮临时上下文。"""
         if TextPart is None:
             return
         try:

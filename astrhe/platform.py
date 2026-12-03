@@ -55,8 +55,21 @@ def is_valid_qq(value: str) -> bool:
 
 def event_umo(event: Any) -> str:
     """白天所有入口统一按群号定位，兼容 AstrBot 会话隔离。"""
-    pid, kind, sid = parse_umo(getattr(event, "unified_msg_origin", ""))
+    return canonical_umo(getattr(event, "unified_msg_origin", ""))
+
+
+def canonical_umo(umo: str) -> str:
+    """把按发言人隔离的群聊会话映射到 AstrHe 的群级记录。"""
+    pid, kind, sid = parse_umo(umo)
     return build_umo(pid, kind, sid) if pid and kind and sid else ""
+
+
+def is_admin_private(event: Any) -> bool:
+    """管理员私聊（包含自主心跳事件）使用白天的全局视角。"""
+    return (
+        getattr(event, "role", "member") == "admin"
+        and parse_umo(event_umo(event))[1] == "FriendMessage"
+    )
 
 
 def resolve_session_ref(ref: str, platform_id: str) -> str:

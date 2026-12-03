@@ -11,6 +11,7 @@ from .access import SessionAccess
 from .alarm_tracker import AlarmTracker
 from .backfill import Backfiller
 from .injector import Injector
+from .media_caption import apply_caption_writeback
 from .night.pipeline import NightPipeline
 from .platform import PlatformHelper
 from .qq.client import QQClient
@@ -66,7 +67,7 @@ class AstrHeRuntime:
         self.recorder = Recorder(self.storage, logger, self.enabled, self.access)
         self.backfiller = Backfiller(self.storage, self.platform, logger, self.access)
         self.friend_requests = FriendRequestManager(self.storage, self.qq, logger)
-        self.day_tools = DayTools(self.storage, self.tz, self.secrecy)
+        self.day_tools = DayTools(self.storage, self.tz, self.secrecy, self.platform)
         self.schedule_impl = ScheduleToolImpl(
             self.storage,
             context,
@@ -233,7 +234,6 @@ class AstrHeRuntime:
         from .qq.action_tool import QQActionTool
         from .qq.lookup_tool import QQLookupTool
 
-        todo_meta = DayTools.todo_update_tool()
         schedule_params = {
             "type": "object",
             "properties": {
@@ -293,12 +293,7 @@ class AstrHeRuntime:
         }
         try:
             add_llm_tools(
-                AstrHeFunctionTool(
-                    name=todo_meta["name"],
-                    description=todo_meta["description"],
-                    parameters=todo_meta["parameters"],
-                    fn=self.day_tools.todo_update,
-                ),
+                *self.day_tools.build(),
                 AstrHeFunctionTool(
                     name="astrhe_read_plan",
                     description=(
@@ -328,6 +323,19 @@ class AstrHeRuntime:
             self._tools_registered = True
         except Exception as exc:  # noqa: BLE001
             self.logger.warning(f"[AstrHe] 注册工具失败: {exc}")
+
+    async def handle_llm_request(self, event: Any, req: Any) -> None:
+        """把核心管线刚生成的图片描述回写进账本（best-effort，失败不影响主流程）。
+
+        这个钩子的优先级高于 AstrIRMIA，会在它清理 `extra_user_content_parts`
+        之前拿到完整的 `<image_caption>` 与随消息附图的路径。
+        """
+        if not self.enabled():
+            return
+        try:
+            await apply_caption_writeback(self.storage, event, req, self.logger)
+        except Exception as exc:  # noqa: BLE001 - 回写失败不能影响正常聊天
+            self.logger.debug(f"[AstrHe] 图片描述回写跳过: {exc}")
 
     # ---------------- 夜间运行 ----------------
     # ---------------- 事件入口 ----------------
