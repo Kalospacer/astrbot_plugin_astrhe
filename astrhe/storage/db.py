@@ -254,6 +254,7 @@ class Database:
         await conn.executescript(SCHEMA)
         await conn.commit()
         self._conn = conn
+        await self.ensure_column("messages", "media", "TEXT NOT NULL DEFAULT ''")
         await self.ensure_column("drafts", "status", "TEXT NOT NULL DEFAULT 'active'")
         await self.ensure_column("plans", "day_reminders", "TEXT NOT NULL DEFAULT ''")
         for table in ("plans", "todos", "promises"):
